@@ -4,11 +4,7 @@ import { AuditService } from '../lib/service.js'
 const cordisNames = [
   'cordis_inspect_list',
   'cordis_inspect_query',
-  'cordis_inspect_self',
-  'cordis_define',
-  'cordis_run',
-  'cordis_stop',
-  'cordis_undefine'
+  'plugin_manager'
 ]
 
 function fixture (verdict) {
@@ -37,20 +33,22 @@ function fixture (verdict) {
     session: { id: 'session-runtime', events: [] },
     ctx: { get: (name) => name === 'tools' ? tools : name === 'skills' ? skills : undefined },
     cancel: (...args) => cancellations.push(args),
-    send: (message, target, wakeup) => sent.push({ message, target, wakeup })
+    steer: message => sent.push({ message, target: 'next-step', wakeup: true }),
+    followup: message => sent.push({ message, target: 'next-turn', wakeup: true })
   }
   const engine = {
     get: async () => ({
       pendingApproval: { status: 'pending', verdict },
       remediation: undefined
     }),
-    accept: async (_sessionId, auditId) => ({
+    accept: async (_sessionId, auditId, _editedText, delivery) => ({
       remediation: {
         id: `remediation-${auditId}`,
         auditId,
         verdict,
         prompt: `repair ${verdict}`,
         phase: 'queued',
+        delivery,
         elevated: verdict === 'critical'
       }
     }),
@@ -78,11 +76,14 @@ assert.deepEqual(critical.skillDefinitions.map((skill) => skill.name), [
   'cordis-plugin-development'
 ])
 assert.equal(critical.sent.length, 1)
-assert.equal(critical.sent[0].message.source.kind, 'plugin')
+assert.equal(critical.sent[0].message.source.kind, 'plugin:dsh-audit-mode')
 const criticalText = critical.sent[0].message.content.map((block) => block.text ?? '').join('\n')
 assert.match(criticalText, /editing-cordis-compositions/)
 assert.match(criticalText, /cordis-plugin-development/)
 assert.match(criticalText, /<audit-capability-lease/)
+assert.match(criticalText, /plugin_manager/)
+assert.match(criticalText, /persist across every session/)
+assert.doesNotMatch(criticalText, /cordis_define|cordis_run|cordis_undefine/)
 assert.match(criticalText, /search_tools and describe_tools/)
 assert.doesNotMatch(criticalText, /<skill_content/)
 assert.equal(critical.sent[0].wakeup, true)
@@ -98,10 +99,11 @@ await warning.service.accept('session-runtime', 'audit-warning')
 assert.equal(warning.restrictions[0].disposed, false)
 assert.equal(warning.skillDefinitions.length, 0)
 assert.equal(warning.sent.length, 1)
-assert.equal(warning.sent[0].message.source.kind, 'plugin')
+assert.equal(warning.sent[0].target, 'next-step')
+assert.equal(warning.sent[0].message.source.kind, 'plugin:dsh-audit-mode')
 
 const queueFailure = fixture('critical')
-queueFailure.agent.send = () => { throw new Error('inbox unavailable') }
+queueFailure.agent.followup = () => { throw new Error('inbox unavailable') }
 await assert.rejects(queueFailure.service.accept('session-runtime', 'audit-critical'), /inbox unavailable/)
 assert.equal(queueFailure.remediationFailures[0].error.code, 'QUEUE_FAILED')
 assert.equal(queueFailure.skillDisposals.length, 2)

@@ -12,6 +12,7 @@ Never edit a preset in the installed DSH package. Copy or change only the plugin
 - A service created by a preset and all its consumers must share an isolated realm. A preset row that only consumes a host service stays outside such a realm.
 - Preserve the main session's chosen model, effort, and permissions. Audit is an explicit fifth preset and must not alter Auto Router's original four targets.
 - Use `agentPresets.standingKeyFor(id)` to mount-validate the finished preset, then create a real session and inspect its tool list. A roster entry alone is not validation.
+- Use the current `ptcRuntime` service, `@deepseek-ai/dsh-ptc-runtime-node` host provider and `@deepseek-ai/dsh-workflow-ptc` workflow package.
 - Keep Codex and Claude providers host-side optional bundles; a preset can expose their delegation tools only after the matching provider is installed.
 
-Audit mode combines the shipped code-mode tool presentation with user-approved Cordis self-modification. Keep `audit_capability` as one stable model-facing bridge. Unaccepted summaries, verdicts, findings, and all reviewer thread state stay out of the agent composition and main session messages; only the bounded remediation accepted by the user may be appended at the conversation tail.
+Audit mode combines the shipped PTC tool presentation with user-approved persistent plugin management. Keep `audit_capability` as one stable model-facing bridge. Unaccepted summaries, verdicts, findings, and all reviewer thread state stay out of the agent composition and main session messages; only the bounded remediation accepted by the user may be appended at the conversation tail.

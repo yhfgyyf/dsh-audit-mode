@@ -1,41 +1,40 @@
-// Build presets/audit/agent.cordis.yml from the shipped code + cordis
-// compositions: code (PTC) first, then cordis-specific rows replace/append.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+// Refresh the shipped PTC tools while retaining Audit-owned persona and capability boundaries.
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..')
+const row = id => new RegExp(`^- id: ${id}\\n[\\s\\S]*?(?=\\n- id: |(?![\\s\\S]))`, 'm')
 
-function findShipped (name) {
-  const source = process.env.DSH_SOURCE
-  if (source === undefined || source === '') {
-    throw new Error('DSH_SOURCE must point to the shipped config/agent-presets directory')
+export function buildPreset (code, cordis, audit) {
+  const required = id => {
+    const value = audit.match(row(id))?.[0]
+    if (value === undefined) throw new Error('Audit template has no ' + id + ' row')
+    return value.trimEnd()
   }
-  return join(source, name, 'agent.cordis.yml')
+  const persona = required('persona')
+  if (!/\n    prefix:/.test(persona)) throw new Error('Audit persona requires the current prefix field')
+  const presentation = row('tool-registry-ptc').test(code) ? 'tool-registry-ptc' : 'tool-presentation'
+  if (!row('persona').test(code) || !row(presentation).test(code) || !row('tool-goal').test(code)) throw new Error('Shipped PTC composition is incomplete')
+  const cordisTool = cordis.match(/- id: tool-cordis\n  name: '@deepseek-ai\/dsh-tool-cordis'/u)?.[0]
+  if (cordisTool === undefined) throw new Error('Shipped Cordis composition has no tool-cordis row')
+  const pluginManager = row('tool-plugin-manager').test(code)
+    ? undefined
+    : cordis.match(row('tool-plugin-manager'))?.[0]?.trimEnd()
+  return code.replace(row('persona'), persona + '\n')
+    .replace(/^- id: tool-goal/m, required('audit-capability-tool') + '\n\n- id: tool-goal')
+    .trimEnd() + '\n\n# Model-facing Cordis tools; Audit controls their remediation boundary.\n' + cordisTool + '\n' + (pluginManager === undefined ? '' : '\n' + pluginManager + '\n')
 }
 
-function parseRows (file) {
-  const text = readFileSync(file, 'utf8')
-  // the shipped files are literal YAML lists; we re-emit them verbatim for
-  // compatibility instead of parsing (comments and !!js expressions survive).
-  return text
-}
-
-if (!process.argv.includes('--raw-only')) {
-  // Take code fully, add the package skill directory to its existing skill
-  // provider, and append only Cordis's self-modification tool. Appending the
-  // full block would duplicate both skill-filesystem and tool-skill ids.
-  const code = parseRows(findShipped('code'))
-  const cordis = parseRows(findShipped('cordis'))
-  const withSkills = code.replace(
-    "- id: skill-filesystem\n  name: '@deepseek-ai/dsh-skill-filesystem'\n",
-    "- id: skill-filesystem\n  name: '@deepseek-ai/dsh-skill-filesystem'\n  config:\n    customSkillDirs:\n      - !!js \"process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))\"\n"
-  )
-  const toolCordis = cordis.match(/- id: tool-cordis\n  name: '@deepseek-ai\/dsh-tool-cordis'/u)?.[0]
-  if (toolCordis === undefined) throw new Error('shipped cordis preset has no tool-cordis row')
-  mkdirSync(join(root, 'presets', 'audit'), { recursive: true })
-  writeFileSync(join(root, 'presets', 'audit', 'agent.cordis.yml'),
-    withSkills.replace(/\n$/, '') + '\n\n# ── self-modification ───────────────────────────────────────────────────────\n\n' + toolCordis + '\n')
-  console.log('presets/audit/agent.cordis.yml rebuilt from shipped code + cordis')
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && !process.argv.includes('--raw-only')) {
+  const source = process.env.DSH_SOURCE
+  if (!source) throw new Error('DSH_SOURCE must point to the shipped agent-presets directory')
+  const path = name => join(source, name, 'agent.cordis.yml')
+  const target = join(root, 'presets/audit/agent.cordis.yml')
+  const code = readFileSync(path(existsSync(path('ptc')) ? 'ptc' : 'code'), 'utf8')
+  const result = buildPreset(code, readFileSync(path('cordis'), 'utf8'), readFileSync(target, 'utf8'))
+  mkdirSync(dirname(target), { recursive: true })
+  writeFileSync(target, result)
+  console.log('Audit preset refreshed; persona, capability tool and remediation boundaries preserved')
 }

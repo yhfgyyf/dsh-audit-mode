@@ -23,8 +23,8 @@ test('preset.yml declares the audit mode with order 5', () => {
 
 test('the audit composition combines PTC presentation and the cordis toolset', () => {
   const composition = readFileSync(join(root, 'presets/audit/agent.cordis.yml'), 'utf8')
-  assert.match(composition, /mode: !!js/, 'presentation mode follows the installed DSH enum')
-  assert.match(composition, /'ptc' : 'code'/, 'alpha and rc presentation enums are supported')
+  assert.match(composition, /^- id: tool-registry-ptc\n  name: '@deepseek-ai\/dsh-tool-registry-ptc'$/mu)
+  assert.doesNotMatch(composition, /^- id: (?:tool-presentation|workflow-ptc)$/mu)
   assert.match(composition, /tool-cordis/, 'cordis runtime toolset is present')
   assert.match(composition, /skill-filesystem/, 'skill discovery is present')
   assert.match(composition, /tool-skill/, 'skill tool is present')
@@ -63,4 +63,24 @@ test('installPresetRoot extends the list seam and restores on dispose', async ()
   dispose()
   assert.equal(agentPresets.list, originalList)
   assert.equal(agentPresets.resolve, originalResolve)
+})
+
+test('profile package lookup determines preset health instead of a disk-only lookup', async () => {
+  const base = 'file:///desktop/profile/'
+  let installed = true
+  const resolves = (specifier, harnessBase) => {
+    assert.equal(harnessBase, base)
+    return installed && specifier === '@deepseek-ai/dsh-persona'
+  }
+  const roster = { list: async () => [{ id: 'standard' }] }
+  const discover = async (_roots, harnessBase, lookup) => [{
+    id: 'audit',
+    broken: lookup?.('@deepseek-ai/dsh-persona', harnessBase) ? undefined : 'missing plugin'
+  }]
+  const restore = installPresetRoot(roster, discover, '/plugin/presets', 'system', base, resolves)
+  assert.equal((await roster.list())[0].broken, undefined)
+  installed = false
+  assert.equal((await roster.list())[0].broken, 'missing plugin', 'a missing dependency remains broken')
+  restore()
+  assert.deepEqual(await roster.list(), [{ id: 'standard' }])
 })

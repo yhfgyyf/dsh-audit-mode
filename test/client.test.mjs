@@ -9,6 +9,32 @@ import vm from 'node:vm'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const clientSource = readFileSync(join(root, 'lib/client.js'), 'utf8')
 
+test('audit dock ignores retained audit state outside the current audit preset', () => {
+  let client
+  const effects = []
+  vm.runInNewContext(clientSource, { window: { __ModuleLoader__: {
+    load: entry => { client = entry.factory(() => ({
+      createElement: (type, props) => ({ type, props }),
+      useState: initial => [initial, () => {}],
+      useEffect: effect => effects.push(effect)
+    })) }
+  } } })
+  let preset = 'audit'
+  const props = {
+    sessionId: 'previously-audited',
+    view: { active: true, completedSteps: 2, auditCount: 1, failureCount: 0 },
+    useProjection: name => { assert.equal(name, 'agentPreset'); return preset }
+  }
+  assert.ok(client.AuditDock(props), 'audit mode keeps its controls')
+  for (preset of ['standard', 'code', 'minimal', 'cordis', 'auto', undefined]) {
+    assert.equal(client.AuditDock(props), null, `hide retained audit state in ${preset}`)
+  }
+  preset = 'audit'
+  const resumed = client.AuditDock(props)
+  assert.equal(resumed.props.key, props.sessionId, 'each session owns a fresh audit subscription')
+  assert.equal(effects.length, 0, 'the visibility gate never starts snapshot or watch effects')
+})
+
 test('the browser half registers the audit dock at order 5', async () => {
   let loaded
   let loadedExports

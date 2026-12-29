@@ -1,4 +1,5 @@
-import { discoverPresets } from '@deepseek-ai/dsh-agent-presets'
+import { readFile } from 'node:fs/promises'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { AUDIT_PRESET_ROOT, installPresetRoot } from './lib/roster.js'
 import { AuditService, Config as ServiceConfig } from './lib/service.js'
 import { registerAuditCommand } from './lib/commands.js'
@@ -16,9 +17,27 @@ export const Config = ServiceConfig
  * exists. Unaccepted reviews remain sidecar-only; an accepted review is queued
  * as a new, bounded remediation message instead of rewriting prior history.
  */
-export function apply (ctx, config) {
-  const restoreRoster = installPresetRoot(ctx.agentPresets, discoverPresets, AUDIT_PRESET_ROOT, 'system', ctx.baseUrl)
-  ctx.effect(() => restoreRoster, name + '.roster()')
+export async function apply (ctx, config) {
+  const presetFile = new URL('./presets/audit/agent.cordis.yml', import.meta.url)
+  const plugins = parseEntryYaml(await readFile(presetFile, 'utf8'))
+  const anchor = rows => rows.map(row => ({ ...row,
+    ...(row.name.startsWith('.') ? { name: new URL(row.name, presetFile).href } : {}),
+    ...(row.group ? { config: anchor(row.config) } : {})
+  }))
+  const metadata = parseEntryYaml(await readFile(new URL('./presets/audit/preset.yml', import.meta.url), 'utf8'))
+  const unregister = await ctx.agentPresets.register({ id: 'audit', name: metadata.name, description: metadata.description, order: metadata.order, plugins: anchor(plugins) })
+  ctx.effect(() => unregister, 'dsh-audit-mode.preset()')
+  // Keep persisted sessions using the retired id resumable without a duplicate chooser row.
+  for (const method of ['resolve', 'mount', 'acquireScope']) {
+    const previous = ctx.agentPresets[method]
+    const index = method === 'mount' ? 1 : 0
+    function compatible(...args) {
+      if (args[index] === 'guardian') args[index] = 'audit'
+      return previous.apply(this, args)
+    }
+    ctx.agentPresets[method] = compatible
+    ctx.effect(() => () => { if (ctx.agentPresets[method] === compatible) ctx.agentPresets[method] = previous })
+  }
 
   const service = new AuditService(ctx, config)
   const disposeCommand = registerAuditCommand(ctx)
