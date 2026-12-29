@@ -173,6 +173,8 @@ warning/critical/paused=red) beside the config row:
 
 ## Development
 
+Clone [dsh-auto-preset-router](https://github.com/yhfgyyf/dsh-auto-preset-router) alongside this repository before running tests. The routing regression reads `../dsh-auto-preset-router/presets/auto/router.js`.
+
 ```bash
 npm test            # unit + integration
 npm run check       # syntax, package manifest, tests

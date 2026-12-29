@@ -14,8 +14,21 @@ jobs:
     strategy:
       matrix:
         node: [22, 24]
+    defaults:
+      run:
+        working-directory: dsh-audit-mode
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: dsh-audit-mode
+      - name: Check out the router used by the preset regression test
+        uses: actions/checkout@v4
+        with:
+          repository: yhfgyyf/dsh-auto-preset-router
+          ref: f88504dce6635e6e636dc95d08479ad517b67482
+          path: dsh-auto-preset-router
+          sparse-checkout: presets/auto
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}

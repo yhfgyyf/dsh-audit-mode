@@ -154,6 +154,8 @@ Web dock 注册在 `conversation.input.dock` **order 5**：显示在 Todo（orde
 
 ## 开发
 
+测试前请将 [dsh-auto-preset-router](https://github.com/yhfgyyf/dsh-auto-preset-router) 克隆到本仓库的同级目录。路由回归测试会读取 `../dsh-auto-preset-router/presets/auto/router.js`。
+
 ```bash
 npm test            # 单元 + 集成
 npm run check       # 语法、包清单、测试
